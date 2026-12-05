@@ -28,7 +28,7 @@ WEB = Path(__file__).resolve().parent / "web"
 ALLOWED_HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 LOCAL_ORIGINS = {f"http://{h}" for h in ALLOWED_HOSTS}
 # Web copies of the page (e.g. on Vercel) that may talk to this Mac. Exact origins only.
-WEB_ORIGINS = {"https://universal-downloader.vercel.app"} | {
+WEB_ORIGINS = {"https://tahsin-downloader.vercel.app"} | {
     o.strip().rstrip("/") for o in os.environ.get("UD_ALLOWED_ORIGINS", "").split(",") if o.strip()}
 ALLOWED_ORIGINS = LOCAL_ORIGINS | WEB_ORIGINS
 CHOSEN_DIRS: set[str] = set()   # only folders picked in the Mac's own folder window can be saved to

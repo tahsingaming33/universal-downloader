@@ -10,6 +10,12 @@ One paste box for every video site. Paste a link from **YouTube, Instagram, X/Tw
 - **Bookmarklet.** Drag "⤓ Download this" to the bookmarks bar, then click it on any video page.
 - **Runs only on your computer.** The server listens on 127.0.0.1 only and rejects requests from other websites. Nothing is uploaded anywhere.
 
+## Web link (optional)
+
+The page in `web/` can also be hosted as a static site (this repo's copy is at https://tahsin-downloader.vercel.app). The hosted page does no downloading itself: it talks to `server.py` running on the visitor's own Mac at `http://localhost:8765`. The server only accepts it from origins listed in `WEB_ORIGINS` in `server.py` (or `UD_ALLOWED_ORIGINS=https://your-site.example`), so if you host your own copy, add your exact address there. Chrome asks once to let the site access apps on your device: click Allow.
+
+To start the server automatically at login on macOS, create a LaunchAgent (`~/Library/LaunchAgents/*.plist`) that runs `python3 server.py` with `RunAtLoad` and `KeepAlive`.
+
 ## Why it runs locally (not on GitHub Pages)
 
 Browsers can't fetch YouTube or Instagram video directly, because those sites block it. Sites like ytdown or fastdl run a server that does the fetching, and pay for it with ads. This tool runs that server on your own Mac instead: no ads, no limits, full quality. The page needs `server.py` running; a static host like GitHub Pages can't do the downloading.
