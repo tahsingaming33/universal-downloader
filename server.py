@@ -26,7 +26,12 @@ HOST = "127.0.0.1"
 PORT = int(os.environ.get("UD_PORT", "8765"))
 WEB = Path(__file__).resolve().parent / "web"
 ALLOWED_HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
-ALLOWED_ORIGINS = {f"http://{h}" for h in ALLOWED_HOSTS}
+LOCAL_ORIGINS = {f"http://{h}" for h in ALLOWED_HOSTS}
+# Web copies of the page (e.g. on Vercel) that may talk to this Mac. Exact origins only.
+WEB_ORIGINS = {"https://universal-downloader.vercel.app"} | {
+    o.strip().rstrip("/") for o in os.environ.get("UD_ALLOWED_ORIGINS", "").split(",") if o.strip()}
+ALLOWED_ORIGINS = LOCAL_ORIGINS | WEB_ORIGINS
+CHOSEN_DIRS: set[str] = set()   # only folders picked in the Mac's own folder window can be saved to
 
 LAST_DIR: Path | None = None    # remembered so the folder picker opens where you last saved
 JOBS: dict[str, dict] = {}       # id -> {"job": Job, "created": ts}
@@ -60,6 +65,7 @@ def choose_folder() -> dict:
         if p.returncode != 0:
             return {"cancelled": True} if "-128" in p.stderr else {"error_detail": p.stderr.strip()}
     path = p.stdout.strip().rstrip("/") or "/"
+    CHOSEN_DIRS.add(path)
     return {"path": path}
 
 
@@ -80,7 +86,24 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         return origin is None or origin in ALLOWED_ORIGINS
 
+    def _cors_headers(self) -> dict:
+        origin = self.headers.get("Origin")
+        if origin in WEB_ORIGINS:
+            return {"Access-Control-Allow-Origin": origin, "Vary": "Origin"}
+        return {}
+
+    def do_OPTIONS(self):
+        # CORS / Private Network Access preflight from the web copy of the page.
+        if not self._host_ok() or self.headers.get("Origin") not in WEB_ORIGINS:
+            return self._send(403, b"Forbidden", "text/plain")
+        extra = {"Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type",
+                 "Access-Control-Max-Age": "600"}
+        if self.headers.get("Access-Control-Request-Private-Network"):
+            extra["Access-Control-Allow-Private-Network"] = "true"
+        self._send(204, b"", "text/plain", extra)
+
     def _send(self, code: int, body: bytes, ctype: str, extra: dict | None = None):
+        extra = {**self._cors_headers(), **(extra or {})}
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -165,7 +188,8 @@ class Handler(BaseHTTPRequestHandler):
 
             if path == "/api/download":
                 out_dir = Path(str(body.get("out_dir") or "")).expanduser()
-                if not body.get("out_dir") or not out_dir.is_absolute() or not out_dir.is_dir():
+                if (not body.get("out_dir") or not out_dir.is_absolute() or not out_dir.is_dir()
+                        or str(out_dir).rstrip("/") not in CHOSEN_DIRS):
                     return self._json(400, {"error": "Choose a folder to save into first."})
                 global LAST_DIR
                 LAST_DIR = out_dir

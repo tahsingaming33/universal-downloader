@@ -213,8 +213,11 @@ function msg(text, err=false, spin=false){
   el.innerHTML = ""; if (spin){ const s=document.createElement("span"); s.className="spin"; el.append(s) }
   el.append(document.createTextNode(text||""));
 }
+// Opened from localhost → same server. Opened from the web (Vercel) → talk to the app running on this Mac.
+const LOCAL = ["localhost","127.0.0.1"].includes(location.hostname);
+const API = LOCAL ? "" : "http://localhost:8765";
 async function api(path, body){
-  const r = await fetch(path, body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {});
+  const r = await fetch(API + path, body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {});
   const d = await r.json().catch(()=>({error:"Bad response from the app."}));
   if (!r.ok) throw new Error(d.error || ("Error " + r.status));
   return d;
@@ -319,12 +322,14 @@ async function startDownload(url, quality, title){
 }
 
 /* ---------- downloads list (rows are updated in place, never rebuilt, so nothing flickers) */
-let timer = null;
+let timer = null, offline = false;
 const ACTIVE = ["queued","downloading","converting"];
 async function refresh(){
   clearTimeout(timer);
   let jobs = [];
-  try{ jobs = await api("/api/jobs") }catch{ msg("The app isn't running. Start it with start.command.", true) }
+  try{ jobs = await api("/api/jobs"); if (offline){ offline = false; msg("") } }
+  catch{ offline = true; msg(LOCAL ? "The downloader stopped. Double-click start.command to restart it."
+    : "Can't reach the downloader on this Mac. It starts by itself when you log in. If Chrome asked to allow access to apps on this device, click Allow. To start it now, double-click start.command.", true) }
   renderJobs(jobs);
   const active = jobs.some(j => ACTIVE.includes(j.status));
   timer = setTimeout(refresh, active ? 700 : 5000);
