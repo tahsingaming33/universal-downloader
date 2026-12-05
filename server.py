@@ -28,6 +28,7 @@ WEB = Path(__file__).resolve().parent / "web"
 ALLOWED_HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 ALLOWED_ORIGINS = {f"http://{h}" for h in ALLOWED_HOSTS}
 
+LAST_DIR: Path | None = None    # remembered so the folder picker opens where you last saved
 JOBS: dict[str, dict] = {}       # id -> {"job": Job, "created": ts}
 JOBS_LOCK = threading.Lock()
 MAX_JOBS = 200
@@ -38,6 +39,28 @@ def _version() -> str:
         return subprocess.run([core.YT_DLP, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
     except Exception:
         return "not installed"
+
+
+def _applescript_str(p: str) -> str:
+    return '"' + p.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def choose_folder() -> dict:
+    """Show the Mac's own 'Choose folder' window and return the picked path."""
+    start = LAST_DIR if LAST_DIR and LAST_DIR.is_dir() else Path.home() / "Downloads"
+    choose = (f'POSIX path of (choose folder with prompt "Save the download to:" '
+              f'default location (POSIX file {_applescript_str(str(start))}))')
+    # System Events brings the window to the front, above Chrome.
+    script = f'tell application "System Events"\nactivate\nset p to {choose}\nend tell\nreturn p'
+    p = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+    if p.returncode != 0:
+        if "-128" in p.stderr:  # user pressed Cancel
+            return {"cancelled": True}
+        p = subprocess.run(["osascript", "-e", f"return {choose}"], capture_output=True, text=True)
+        if p.returncode != 0:
+            return {"cancelled": True} if "-128" in p.stderr else {"error_detail": p.stderr.strip()}
+    path = p.stdout.strip().rstrip("/") or "/"
+    return {"path": path}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -141,8 +164,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, info)
 
             if path == "/api/download":
+                out_dir = Path(str(body.get("out_dir") or "")).expanduser()
+                if not body.get("out_dir") or not out_dir.is_absolute() or not out_dir.is_dir():
+                    return self._json(400, {"error": "Choose a folder to save into first."})
+                global LAST_DIR
+                LAST_DIR = out_dir
                 job = core.Job(body.get("url", ""), body.get("quality") or "best",
-                               edit_ready=bool(body.get("edit_ready", True)), cookies_browser=cookies)
+                               edit_ready=bool(body.get("edit_ready", True)), cookies_browser=cookies,
+                               out_dir=out_dir)
                 if body.get("title"):
                     job.title = str(body["title"])[:300]
                 jid = uuid.uuid4().hex[:10]
@@ -176,9 +205,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, {"ok": True})
                 return self._json(404, {"error": "Unknown action"})
 
+            if path == "/api/choose-folder":
+                return self._json(200, choose_folder())
+
             if path == "/api/open-folder":
-                core.DEFAULT_OUT.mkdir(parents=True, exist_ok=True)
-                subprocess.run(["open", str(core.DEFAULT_OUT)])
+                target = LAST_DIR if LAST_DIR and LAST_DIR.is_dir() else core.DEFAULT_OUT
+                target.mkdir(parents=True, exist_ok=True)
+                subprocess.run(["open", str(target)])
                 return self._json(200, {"ok": True})
         except core.DownloadError as e:
             return self._json(400, {"error": str(e)})

@@ -32,7 +32,7 @@ Or from a terminal:
 python3 server.py --open
 ```
 
-Files are saved to `~/Downloads/Universal Downloader` (change with `UD_OUT=/path`). Change the port with `UD_PORT=9000`.
+Every time you click Download, the Mac's own "Choose folder" window opens so you pick where it goes (it starts in the last folder you used). The command line saves to `~/Downloads/Universal Downloader` unless you pass `--out` (or set `UD_OUT=/path`). Change the port with `UD_PORT=9000`.
 
 ## Command line
 

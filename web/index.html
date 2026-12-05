@@ -110,8 +110,8 @@
   .list-head h2{font-size:15px;margin:0;font-weight:600}
   .list-head span{color:var(--dim);font-size:12.5px}
   .empty{color:var(--dim);font-size:14px;padding:26px;text-align:center;border:1px dashed var(--line);border-radius:16px}
-  .job{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:10px;
-    animation:rise .3s ease}
+  .job{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:10px}
+  .job.new{animation:rise .3s ease}
   .job-top{display:flex;gap:12px;align-items:center}
   .job-top i{flex:none;width:8px;height:8px;border-radius:50%}
   .job-title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500;font-size:14.5px}
@@ -142,7 +142,7 @@
 <div class="wrap">
   <header>
     <div class="brand"><img src="/icon.svg" alt="">Universal Downloader</div>
-    <button class="ghost" id="openFolder" title="Open the download folder in Finder">Open folder</button>
+    <button class="ghost" id="openFolder" title="Open the last folder you saved to">Open last folder</button>
   </header>
 
   <h1>Paste any link.<br><em>Get the best quality.</em></h1>
@@ -303,36 +303,55 @@ function renderPreview(info){
 }
 
 async function startDownload(url, quality, title){
+  let folder;
   try{
-    await api("/api/download", {url, quality, title, edit_ready:prefs.edit_ready, use_chrome_login:prefs.use_chrome_login});
+    msg("Choose where to save it…", false, true);
+    const pick = await api("/api/choose-folder", {});
+    if (pick.cancelled){ msg("Download cancelled: no folder chosen."); return }
+    if (!pick.path){ msg("Couldn't open the folder window. " + (pick.error_detail || ""), true); return }
+    folder = pick.path;
+  }catch(e){ msg(e.message, true); return }
+  try{
+    await api("/api/download", {url, quality, title, out_dir:folder, edit_ready:prefs.edit_ready, use_chrome_login:prefs.use_chrome_login});
     $("#preview").innerHTML = ""; $("#url").value = ""; setPlatform(null); msg("");
     refresh(); $("#jobs").scrollIntoView({behavior:"smooth", block:"start"});
   }catch(e){ msg(e.message, true) }
 }
 
-/* ---------- downloads list */
+/* ---------- downloads list (rows are updated in place, never rebuilt, so nothing flickers) */
 let timer = null;
+const ACTIVE = ["queued","downloading","converting"];
 async function refresh(){
   clearTimeout(timer);
   let jobs = [];
   try{ jobs = await api("/api/jobs") }catch{ msg("The app isn't running. Start it with start.command.", true) }
   renderJobs(jobs);
-  const active = jobs.some(j => ["queued","downloading","converting"].includes(j.status));
+  const active = jobs.some(j => ACTIVE.includes(j.status));
   timer = setTimeout(refresh, active ? 700 : 5000);
 }
+const shortPath = p => (p||"").replace(/^\/Users\/[^/]+/, "~");
+function setText(el, t){ if (el.textContent !== t) el.textContent = t }
 function renderJobs(jobs){
   const box = $("#jobs");
-  if (!jobs.length){ box.innerHTML = '<div class="empty">Nothing yet. Paste a link above.</div>'; return }
-  box.innerHTML = "";
-  for (const j of jobs){
-    const p = PF[j.platform.key] || {c:"#8B8F99"};
-    const el = document.createElement("div"); el.className = "job " + j.status;
-    el.innerHTML = `<div class="job-top"><i></i><div class="job-title"></div><div class="job-q"></div></div>
-      <div class="track"><div class="fill"></div></div>
-      <div class="job-bottom"><div class="stat"></div><span class="btns"></span></div>`;
-    el.querySelector("i").style.background = p.c;
-    el.querySelector(".job-title").textContent = j.title || j.url;
-    el.querySelector(".job-q").textContent = j.quality === "best" ? "BEST" : j.quality.startsWith("audio") ? (j.quality.split(":")[1]||"mp3").toUpperCase() : j.quality.toUpperCase().replace(/^H(\d+)/,"$1P");
+  if (!jobs.length){ if (!box.querySelector(".empty")) box.innerHTML = '<div class="empty">Nothing yet. Paste a link above.</div>'; return }
+  box.querySelector(".empty")?.remove();
+  const keep = new Set(jobs.map(j => j.id));
+  box.querySelectorAll(".job").forEach(el => { if (!keep.has(el.dataset.id)) el.remove() });
+  jobs.forEach((j, idx) => {
+    let el = box.querySelector(`.job[data-id="${j.id}"]`);
+    if (!el){
+      el = document.createElement("div"); el.dataset.id = j.id; el.className = "job new";
+      el.innerHTML = `<div class="job-top"><i></i><div class="job-title"></div><div class="job-q"></div></div>
+        <div class="track"><div class="fill"></div></div>
+        <div class="job-bottom"><div class="stat"></div><span class="btns"></span></div>`;
+      el.addEventListener("animationend", () => el.classList.remove("new"), {once:true});
+    }
+    if (box.children[idx] !== el) box.insertBefore(el, box.children[idx] || null);
+    const cls = "job " + j.status + (el.classList.contains("new") ? " new" : "");
+    if (el.className !== cls) el.className = cls;
+    el.querySelector("i").style.background = (PF[j.platform.key] || {c:"#8B8F99"}).c;
+    setText(el.querySelector(".job-title"), j.title || j.url);
+    setText(el.querySelector(".job-q"), j.quality === "best" ? "BEST" : j.quality.startsWith("audio") ? (j.quality.split(":")[1]||"mp3").toUpperCase() : j.quality.toUpperCase().replace(/^H(\d+)/,"$1P"));
     el.querySelector(".fill").style.width = (j.status==="error" ? 100 : j.percent) + "%";
     let stat = j.phase;
     if (j.status === "downloading" || j.status === "converting"){
@@ -341,19 +360,22 @@ function renderJobs(jobs){
       if (j.eta) stat += ` · ${fmtTime(j.eta)} left`;
     } else if (j.status === "done"){
       const total = j.files.reduce((a,f)=>a+(f.size||0),0);
-      stat = (j.files.length>1 ? `${j.files.length} files` : (j.files[0]?.name || "Saved")) + (total ? ` · ${fmtBytes(total)}` : "");
+      stat = (j.files.length>1 ? `${j.files.length} files` : (j.files[0]?.name || "Saved")) + (total ? ` · ${fmtBytes(total)}` : "") + ` · in ${shortPath(j.out_dir)}`;
     } else if (j.status === "error"){ stat = j.error }
-    el.querySelector(".stat").textContent = stat;
-    el.querySelector(".stat").title = stat;
+    else if (ACTIVE.includes(j.status)) stat += ` · to ${shortPath(j.out_dir)}`;
+    const st = el.querySelector(".stat"); setText(st, stat); st.title = stat;
+    // Buttons only change when the status changes, so they don't flash either.
     const btns = el.querySelector(".btns");
-    const add = (label, fn, primary) => { const b=document.createElement("button"); b.className="link"+(primary?" primary":""); b.textContent=label; b.onclick=fn; btns.append(b) };
-    const act = a => api(`/api/jobs/${j.id}/${a}`, {}).then(refresh).catch(e=>msg(e.message,true));
-    if (["queued","downloading","converting"].includes(j.status)) add("Cancel", ()=>act("cancel"));
-    if (j.status === "done"){ add("Show in Finder", ()=>act("reveal"), true); add("Open", ()=>act("open")) }
-    if (j.status === "error"){ add("Retry", ()=>startDownload(j.url, j.quality, j.title), true) }
-    if (!["queued","downloading","converting"].includes(j.status)) add("✕", ()=>act("remove"));
-    box.append(el);
-  }
+    if (btns.dataset.status !== j.status){
+      btns.dataset.status = j.status; btns.innerHTML = "";
+      const add = (label, fn, primary) => { const b=document.createElement("button"); b.className="link"+(primary?" primary":""); b.textContent=label; b.onclick=fn; btns.append(b) };
+      const act = a => api(`/api/jobs/${j.id}/${a}`, {}).then(refresh).catch(e=>msg(e.message,true));
+      if (ACTIVE.includes(j.status)) add("Cancel", ()=>act("cancel"));
+      if (j.status === "done"){ add("Show in Finder", ()=>act("reveal"), true); add("Open", ()=>act("open")) }
+      if (j.status === "error"){ add("Retry", ()=>startDownload(j.url, j.quality, j.title), true) }
+      if (!ACTIVE.includes(j.status)) add("✕", ()=>act("remove"));
+    }
+  });
 }
 
 /* ---------- wiring */
@@ -370,7 +392,7 @@ $("#bookmarklet").href = `javascript:(()=>{window.open('${location.origin}/?url=
 $("#bookmarklet").onclick = e => { e.preventDefault(); msg("Drag the green button onto your bookmarks bar (⌘⇧B shows the bar).") };
 
 api("/api/health").then(h => {
-  $("#folderPath").textContent = h.out_dir.replace(/^\/Users\/[^/]+/, "~");
+  $("#folderPath").textContent = "You choose the folder for each download";
   $("#ver").textContent = `yt-dlp ${h.yt_dlp}.`;
 }).catch(()=>{});
 const qp = new URLSearchParams(location.search).get("url");

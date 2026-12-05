@@ -257,7 +257,7 @@ class Job:
             "percent": round(self.percent, 1), "speed": self.speed, "eta": self.eta,
             "files": [{"name": Path(f).name, "size": Path(f).stat().st_size if Path(f).exists() else None}
                       for f in self.files],
-            "error": self.error, "title": self.title,
+            "error": self.error, "title": self.title, "out_dir": str(self.out_dir),
         }
 
     def cancel(self):
