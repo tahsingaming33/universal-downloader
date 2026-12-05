@@ -12,7 +12,7 @@ One paste box for every video site. Paste a link from **YouTube, Instagram, X/Tw
 
 ## Web link (optional)
 
-The page in `web/` can also be hosted as a static site (this repo's copy is at https://tahsin-downloader.vercel.app). The hosted page does no downloading itself: it talks to `server.py` running on the visitor's own Mac at `http://localhost:8765`. The server only accepts it from origins listed in `WEB_ORIGINS` in `server.py` (or `UD_ALLOWED_ORIGINS=https://your-site.example`), so if you host your own copy, add your exact address there. Chrome asks once to let the site access apps on your device: click Allow.
+The page in `web/` can also be hosted as a static site (this repo's copy is at https://universaldownload.vercel.app). The hosted page does no downloading itself: it talks to `server.py` running on the visitor's own Mac at `http://localhost:8765`. The server only accepts it from origins listed in `WEB_ORIGINS` in `server.py` (or `UD_ALLOWED_ORIGINS=https://your-site.example`), so if you host your own copy, add your exact address there. Chrome asks once to let the site access apps on your device: click Allow.
 
 To start the server automatically at login on macOS, create a LaunchAgent (`~/Library/LaunchAgents/*.plist`) that runs `python3 server.py` with `RunAtLoad` and `KeepAlive`.
 
