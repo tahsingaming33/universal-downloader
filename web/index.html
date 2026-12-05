@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Universal Downloader</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<style>
+  :root{
+    --bg:#0B0C0E; --panel:#131418; --panel-2:#191A1F; --line:#24262D; --line-2:#30333C;
+    --text:#ECEDEF; --muted:#8B8F99; --dim:#5D616B;
+    --accent:#C6F24E; --accent-ink:#0B0C0E; --danger:#FF5A5F; --ok:#5BE49B;
+    --pf:#8B8F99; /* platform colour, set by JS */
+    --r:14px;
+    --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  body{min-height:100vh;background:
+    radial-gradient(900px 420px at 50% -120px, color-mix(in srgb,var(--pf) 16%, transparent), transparent 70%),
+    var(--bg); transition:background .6s}
+  button{font:inherit;color:inherit;cursor:pointer}
+  .wrap{max-width:760px;margin:0 auto;padding:28px 22px 80px}
+
+  header{display:flex;align-items:center;justify-content:space-between;margin-bottom:64px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:-.01em}
+  .brand img{width:28px;height:28px}
+  .ghost{background:none;border:1px solid var(--line-2);border-radius:999px;padding:7px 14px;color:var(--muted);font-size:13px}
+  .ghost:hover{color:var(--text);border-color:var(--muted)}
+
+  h1{font-size:clamp(34px,6vw,54px);line-height:1.02;letter-spacing:-.035em;margin:0 0 12px;font-weight:700}
+  h1 em{font-style:normal;color:var(--accent)}
+  .sub{color:var(--muted);margin:0 0 30px;font-size:16px}
+  .sub b{color:var(--text);font-weight:500}
+
+  /* paste bar */
+  .bar{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line-2);
+    border-radius:18px;padding:8px;transition:border-color .2s, box-shadow .2s}
+  .bar:focus-within{border-color:color-mix(in srgb,var(--pf) 70%, var(--line-2));
+    box-shadow:0 0 0 4px color-mix(in srgb,var(--pf) 14%, transparent)}
+  .chip{flex:none;display:flex;align-items:center;gap:7px;height:40px;padding:0 12px;border-radius:11px;
+    background:var(--panel-2);font-size:13px;font-weight:600;color:var(--muted);min-width:96px;justify-content:center;
+    transition:color .2s}
+  .chip i{width:9px;height:9px;border-radius:50%;background:var(--pf);box-shadow:0 0 10px var(--pf);transition:background .3s}
+  .chip.on{color:var(--text)}
+  #url{flex:1;min-width:0;height:40px;background:none;border:0;outline:0;color:var(--text);font-size:16px;padding:0 6px}
+  #url::placeholder{color:var(--dim)}
+  .btn{height:40px;border-radius:11px;border:0;padding:0 16px;font-weight:600;font-size:14px}
+  .btn.soft{background:var(--panel-2);color:var(--muted)}
+  .btn.soft:hover{color:var(--text)}
+  .btn.go{background:var(--accent);color:var(--accent-ink)}
+  .btn.go:hover{filter:brightness(1.06)}
+  .btn:disabled{opacity:.45;cursor:default}
+  .platforms{display:flex;flex-wrap:wrap;gap:6px 14px;margin:14px 4px 0;color:var(--dim);font-size:12.5px}
+  .platforms span::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;
+    background:var(--c);vertical-align:1px}
+
+  .msg{margin:14px 4px 0;font-size:14px;color:var(--muted);min-height:21px}
+  .msg.err{color:var(--danger)}
+  .spin{display:inline-block;width:13px;height:13px;border:2px solid var(--line-2);border-top-color:var(--accent);
+    border-radius:50%;animation:s .7s linear infinite;vertical-align:-2px;margin-right:8px}
+  @keyframes s{to{transform:rotate(360deg)}}
+
+  /* preview */
+  .card{margin-top:22px;background:var(--panel);border:1px solid var(--line);border-radius:20px;overflow:hidden;
+    animation:rise .35s cubic-bezier(.2,.8,.2,1)}
+  @keyframes rise{from{opacity:0;transform:translateY(8px)}}
+  .meta{display:grid;grid-template-columns:200px 1fr;gap:18px;padding:18px}
+  .thumb{aspect-ratio:16/10;border-radius:12px;background:var(--panel-2) center/cover no-repeat;position:relative}
+  .thumb .dur{position:absolute;right:7px;bottom:7px;background:#000c;font:600 11.5px var(--mono);padding:2px 6px;border-radius:6px}
+  .title{font-size:17px;font-weight:600;line-height:1.3;margin:2px 0 6px;letter-spacing:-.01em;
+    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .by{color:var(--muted);font-size:13.5px}
+  .tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--text);
+    background:var(--panel-2);border-radius:999px;padding:3px 10px;margin-top:10px}
+  .tag i{width:7px;height:7px;border-radius:50%;background:var(--pf)}
+
+  .section{border-top:1px solid var(--line);padding:16px 18px}
+  .label{font-size:11.5px;text-transform:uppercase;letter-spacing:.09em;color:var(--dim);margin-bottom:10px;font-weight:600}
+  .qualities{display:flex;flex-wrap:wrap;gap:8px}
+  .q{border:1px solid var(--line-2);background:var(--panel-2);border-radius:10px;padding:8px 12px;font-size:13.5px;color:var(--muted)}
+  .q:hover{color:var(--text)}
+  .q[aria-pressed=true]{border-color:var(--accent);color:var(--text);box-shadow:inset 0 0 0 1px var(--accent)}
+  .q.best{font-weight:600}
+  .q small{color:var(--dim);font-weight:400;margin-left:6px}
+  .q-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .q-head .label{margin:0}
+  .seg{display:inline-flex;background:var(--panel-2);border:1px solid var(--line-2);border-radius:11px;padding:3px}
+  .seg button{border:0;background:none;padding:6px 16px;border-radius:8px;font-size:13.5px;font-weight:600;color:var(--muted)}
+  .seg button[aria-pressed=true]{background:var(--text);color:var(--bg)}
+  .seg button:disabled{opacity:.35;cursor:default}
+
+  .opts{display:grid;gap:12px}
+  .opt{display:flex;gap:12px;align-items:flex-start;cursor:pointer}
+  .opt input{display:none}
+  .sw{flex:none;width:36px;height:21px;border-radius:999px;background:var(--line-2);position:relative;transition:background .2s;margin-top:1px}
+  .sw::after{content:"";position:absolute;top:3px;left:3px;width:15px;height:15px;border-radius:50%;background:#fff;transition:transform .2s}
+  .opt input:checked + .sw{background:var(--accent)}
+  .opt input:checked + .sw::after{transform:translateX(15px);background:var(--accent-ink)}
+  .opt b{font-weight:500;font-size:14px;display:block}
+  .opt small{color:var(--muted);font-size:12.5px}
+
+  .actions{display:flex;justify-content:flex-end;padding:0 18px 18px}
+  .actions .btn{height:46px;padding:0 24px;font-size:15px}
+
+  /* downloads */
+  .list-head{display:flex;justify-content:space-between;align-items:baseline;margin:56px 2px 12px}
+  .list-head h2{font-size:15px;margin:0;font-weight:600}
+  .list-head span{color:var(--dim);font-size:12.5px}
+  .empty{color:var(--dim);font-size:14px;padding:26px;text-align:center;border:1px dashed var(--line);border-radius:16px}
+  .job{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:10px;
+    animation:rise .3s ease}
+  .job-top{display:flex;gap:12px;align-items:center}
+  .job-top i{flex:none;width:8px;height:8px;border-radius:50%}
+  .job-title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500;font-size:14.5px}
+  .job-q{flex:none;color:var(--dim);font:12px var(--mono)}
+  .track{height:4px;background:var(--panel-2);border-radius:99px;margin:12px 0 8px;overflow:hidden}
+  .fill{height:100%;background:var(--accent);border-radius:99px;transition:width .4s ease}
+  .job.converting .fill{background:linear-gradient(90deg,var(--accent),#7BE0FF)}
+  .job.error .fill{background:var(--danger)} .job.done .fill{background:var(--ok)}
+  .job-bottom{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--muted)}
+  .job-bottom .stat{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .job.error .stat{color:var(--danger);white-space:normal}
+  .link{background:none;border:0;padding:2px 4px;color:var(--muted);font-size:12.5px;font-weight:500}
+  .link:hover{color:var(--text)} .link.primary{color:var(--accent)}
+
+  footer{margin-top:64px;color:var(--dim);font-size:12.5px;display:grid;gap:12px}
+  .bm{display:inline-flex;align-items:center;gap:8px;color:var(--accent-ink);background:var(--accent);
+    border-radius:999px;padding:6px 14px;font-weight:600;text-decoration:none;cursor:grab}
+  footer code{font:12px var(--mono);color:var(--muted)}
+
+  @media (max-width:600px){
+    header{margin-bottom:40px}
+    .meta{grid-template-columns:1fr}
+    .bar{flex-wrap:wrap} .chip{min-width:0} #url{flex-basis:100%;order:3}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><img src="/icon.svg" alt="">Universal Downloader</div>
+    <button class="ghost" id="openFolder" title="Open the download folder in Finder">Open folder</button>
+  </header>
+
+  <h1>Paste any link.<br><em>Get the best quality.</em></h1>
+  <p class="sub">One box for <b>YouTube, Instagram, X, Pinterest, TikTok</b> and 1,800+ more sites. It spots the platform and picks the highest quality the video has, up to 4K and 8K.</p>
+
+  <div class="bar">
+    <div class="chip" id="chip"><i></i><span id="chipName">Any site</span></div>
+    <input id="url" type="url" autocomplete="off" spellcheck="false" placeholder="Paste a video link…" aria-label="Video link">
+    <button class="btn soft" id="pasteBtn" title="Paste from clipboard">Paste</button>
+    <button class="btn go" id="getBtn">Get</button>
+  </div>
+  <div class="platforms">
+    <span style="--c:#FF0033">YouTube</span><span style="--c:#E1306C">Instagram</span><span style="--c:#E7E9EA">X</span>
+    <span style="--c:#E60023">Pinterest</span><span style="--c:#25F4EE">TikTok</span><span style="--c:#1877F2">Facebook</span>
+    <span style="--c:#1AB7EA">Vimeo</span><span style="--c:#FF4500">Reddit</span>
+  </div>
+  <div class="msg" id="msg" role="status"></div>
+
+  <div id="preview"></div>
+
+  <div class="list-head"><h2>Downloads</h2><span id="folderPath"></span></div>
+  <div id="jobs"><div class="empty">Nothing yet. Paste a link above.</div></div>
+
+  <footer>
+    <div>Drag this to your Chrome bookmarks bar. On any video page, click it to open that video here:
+      <a class="bm" id="bookmarklet" href="#">⤓ Download this</a></div>
+    <div>Runs only on this Mac. Nothing is uploaded. Download only videos you have the right to use.
+      <span id="ver"></span></div>
+  </footer>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const PF = {
+  youtube:{name:"YouTube",c:"#FF0033"}, instagram:{name:"Instagram",c:"#E1306C"}, x:{name:"X",c:"#E7E9EA"},
+  pinterest:{name:"Pinterest",c:"#E60023"}, tiktok:{name:"TikTok",c:"#25F4EE"}, facebook:{name:"Facebook",c:"#1877F2"},
+  vimeo:{name:"Vimeo",c:"#1AB7EA"}, reddit:{name:"Reddit",c:"#FF4500"}, threads:{name:"Threads",c:"#E7E9EA"},
+};
+const RULES = [
+  ["youtube",/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/], ["instagram",/(^|\.)(instagram\.com|instagr\.am)$/],
+  ["x",/(^|\.)(x\.com|twitter\.com)$/], ["pinterest",/(^|\.)(pinterest\.[a-z.]+|pin\.it)$/], ["tiktok",/(^|\.)tiktok\.com$/],
+  ["facebook",/(^|\.)(facebook\.com|fb\.watch)$/], ["vimeo",/(^|\.)vimeo\.com$/], ["reddit",/(^|\.)(reddit\.com|redd\.it)$/],
+  ["threads",/(^|\.)threads\.(net|com)$/],
+];
+const prefs = JSON.parse(localStorage.getItem("ud-prefs") || '{"edit_ready":true,"use_chrome_login":false}');
+const savePrefs = () => localStorage.setItem("ud-prefs", JSON.stringify(prefs));
+
+function pickUrl(text){
+  text = (text||"").trim();
+  const m = text.match(/https?:\/\/\S+/);
+  let u = m ? m[0] : text.split(/\s+/)[0];
+  if (u && !/^https?:\/\//.test(u) && u.includes(".")) u = "https://" + u;
+  return u.replace(/[).,;'">]+$/,"");
+}
+function detect(u){
+  try{ const h = new URL(u).hostname.toLowerCase();
+    for (const [k,rx] of RULES) if (rx.test(h)) return {key:k, ...PF[k]};
+    return {key:"other", name:h.replace(/^www\./,""), c:"#8B8F99"};
+  }catch{ return null }
+}
+function setPlatform(p){
+  document.documentElement.style.setProperty("--pf", p ? p.c : "#8B8F99");
+  $("#chipName").textContent = p ? p.name : "Any site";
+  $("#chip").classList.toggle("on", !!p);
+}
+function msg(text, err=false, spin=false){
+  const el = $("#msg"); el.className = "msg" + (err ? " err" : "");
+  el.innerHTML = ""; if (spin){ const s=document.createElement("span"); s.className="spin"; el.append(s) }
+  el.append(document.createTextNode(text||""));
+}
+async function api(path, body){
+  const r = await fetch(path, body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {});
+  const d = await r.json().catch(()=>({error:"Bad response from the app."}));
+  if (!r.ok) throw new Error(d.error || ("Error " + r.status));
+  return d;
+}
+const fmtTime = s => { if (s==null) return ""; s=Math.round(s); const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60;
+  return (h? h+":"+String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0") };
+const fmtBytes = n => { if(!n) return ""; const u=["B","KB","MB","GB","TB"]; let i=0; while(n>=1024&&i<4){n/=1024;i++} return n.toFixed(i?1:0)+" "+u[i] };
+
+/* ---------- get info */
+let current = null, infoReq = 0;
+async function getInfo(){
+  const u = pickUrl($("#url").value);
+  const p = detect(u); setPlatform(p);
+  if (!p){ msg("Paste a full link that starts with https://", true); return }
+  $("#url").value = u;
+  const my = ++infoReq; $("#getBtn").disabled = true; $("#preview").innerHTML = "";
+  msg(`Reading ${p.name} link…`, false, true);
+  try{
+    const info = await api("/api/info", {url:u, use_chrome_login:prefs.use_chrome_login});
+    if (my !== infoReq) return;
+    current = info; msg(""); renderPreview(info);
+  }catch(e){ if (my === infoReq) msg(e.message, true) }
+  finally{ if (my === infoReq) $("#getBtn").disabled = false }
+}
+
+function renderPreview(info){
+  const p = PF[info.platform.key] || {name:info.platform.name, c:"#8B8F99"};
+  const box = $("#preview"); box.innerHTML = "";
+  const card = document.createElement("div"); card.className = "card";
+  card.innerHTML = `
+    <div class="meta">
+      <div class="thumb"></div>
+      <div><div class="title"></div><div class="by"></div><span class="tag"><i></i><span></span></span></div>
+    </div>
+    <div class="section">
+      <div class="q-head"><div class="label">Quality</div>
+        <div class="seg" role="group" aria-label="Download type">
+          <button data-mode="video">Video</button><button data-mode="audio">Audio only</button></div></div>
+      <div class="qualities"></div></div>
+    <div class="section opts">
+      <label class="opt"><input type="checkbox" id="optEdit"><span class="sw"></span>
+        <span><b>Edit-ready</b><small>Converts YouTube's VP9/AV1 video to H.264 MP4 at the same resolution, so it opens in After Effects, Premiere and QuickTime. Turn off to keep the original file.</small></span></label>
+      <label class="opt"><input type="checkbox" id="optLogin"><span class="sw"></span>
+        <span><b>Use my Chrome login</b><small>Only for posts that need you signed in (private or login-walled Instagram, X). Mac may ask to allow Chrome Safe Storage.</small></span></label>
+    </div>
+    <div class="actions"><button class="btn go" id="dlBtn">Download</button></div>`;
+  const th = card.querySelector(".thumb");
+  if (info.thumb_data) th.style.backgroundImage = `url("${info.thumb_data}")`;
+  if (info.duration){ const d=document.createElement("span"); d.className="dur"; d.textContent=fmtTime(info.duration); th.append(d) }
+  card.querySelector(".title").textContent = info.title;
+  card.querySelector(".by").textContent = [info.uploader, info.count>1 ? `${info.count} items (all will download)` : ""].filter(Boolean).join(" · ");
+  card.querySelector(".tag span").textContent = p.name;
+  const qs = card.querySelector(".qualities");
+  const edit = card.querySelector("#optEdit"), login = card.querySelector("#optLogin");
+  const segBtns = card.querySelectorAll(".seg button");
+  const canVideo = info.qualities.length > 0, canAudio = info.has_audio;
+  segBtns[0].disabled = !canVideo; segBtns[1].disabled = !canAudio;
+  if (info.is_image) card.querySelector(".seg").style.display = "none";
+  let mode = (prefs.mode === "audio" && canAudio) || !canVideo ? "audio" : "video";
+  function drawQualities(){
+    segBtns.forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === mode));
+    edit.closest(".opt").style.display = (mode === "audio" || info.is_image) ? "none" : "";
+    qs.innerHTML = "";
+    const list = mode === "audio" ? info.audio_formats : info.qualities;
+    const pick = mode === "audio" ? (list.find(q => q.id === prefs.audio_fmt) || list[0]).id : list[0]?.id;
+    list.forEach((q,i) => {
+      const b = document.createElement("button"); b.className = "q" + (i===0 && mode==="video" ? " best" : "");
+      b.textContent = q.label; b.dataset.id = q.id; b.setAttribute("aria-pressed", q.id === pick);
+      if (q.hint){ const h=document.createElement("small"); h.textContent = q.hint; b.append(h) }
+      b.onclick = () => { qs.querySelectorAll(".q").forEach(x=>x.setAttribute("aria-pressed", x===b));
+        if (mode === "audio"){ prefs.audio_fmt = q.id; savePrefs() } };
+      qs.append(b);
+    });
+    card.querySelector("#dlBtn").textContent = mode === "audio" ? "Download audio" : "Download";
+  }
+  segBtns.forEach(b => b.onclick = () => { mode = b.dataset.mode; prefs.mode = mode; savePrefs(); drawQualities() });
+  drawQualities();
+  edit.checked = prefs.edit_ready; login.checked = prefs.use_chrome_login;
+  edit.onchange = () => { prefs.edit_ready = edit.checked; savePrefs() };
+  login.onchange = () => { prefs.use_chrome_login = login.checked; savePrefs() };
+  card.querySelector("#dlBtn").onclick = () => {
+    const q = qs.querySelector('[aria-pressed="true"]').dataset.id;
+    startDownload(info.url, q, info.title);
+  };
+  box.append(card);
+}
+
+async function startDownload(url, quality, title){
+  try{
+    await api("/api/download", {url, quality, title, edit_ready:prefs.edit_ready, use_chrome_login:prefs.use_chrome_login});
+    $("#preview").innerHTML = ""; $("#url").value = ""; setPlatform(null); msg("");
+    refresh(); $("#jobs").scrollIntoView({behavior:"smooth", block:"start"});
+  }catch(e){ msg(e.message, true) }
+}
+
+/* ---------- downloads list */
+let timer = null;
+async function refresh(){
+  clearTimeout(timer);
+  let jobs = [];
+  try{ jobs = await api("/api/jobs") }catch{ msg("The app isn't running. Start it with start.command.", true) }
+  renderJobs(jobs);
+  const active = jobs.some(j => ["queued","downloading","converting"].includes(j.status));
+  timer = setTimeout(refresh, active ? 700 : 5000);
+}
+function renderJobs(jobs){
+  const box = $("#jobs");
+  if (!jobs.length){ box.innerHTML = '<div class="empty">Nothing yet. Paste a link above.</div>'; return }
+  box.innerHTML = "";
+  for (const j of jobs){
+    const p = PF[j.platform.key] || {c:"#8B8F99"};
+    const el = document.createElement("div"); el.className = "job " + j.status;
+    el.innerHTML = `<div class="job-top"><i></i><div class="job-title"></div><div class="job-q"></div></div>
+      <div class="track"><div class="fill"></div></div>
+      <div class="job-bottom"><div class="stat"></div><span class="btns"></span></div>`;
+    el.querySelector("i").style.background = p.c;
+    el.querySelector(".job-title").textContent = j.title || j.url;
+    el.querySelector(".job-q").textContent = j.quality === "best" ? "BEST" : j.quality.startsWith("audio") ? (j.quality.split(":")[1]||"mp3").toUpperCase() : j.quality.toUpperCase().replace(/^H(\d+)/,"$1P");
+    el.querySelector(".fill").style.width = (j.status==="error" ? 100 : j.percent) + "%";
+    let stat = j.phase;
+    if (j.status === "downloading" || j.status === "converting"){
+      stat += ` · ${Math.floor(j.percent)}%`;
+      if (j.speed) stat += ` · ${fmtBytes(j.speed)}/s`;
+      if (j.eta) stat += ` · ${fmtTime(j.eta)} left`;
+    } else if (j.status === "done"){
+      const total = j.files.reduce((a,f)=>a+(f.size||0),0);
+      stat = (j.files.length>1 ? `${j.files.length} files` : (j.files[0]?.name || "Saved")) + (total ? ` · ${fmtBytes(total)}` : "");
+    } else if (j.status === "error"){ stat = j.error }
+    el.querySelector(".stat").textContent = stat;
+    el.querySelector(".stat").title = stat;
+    const btns = el.querySelector(".btns");
+    const add = (label, fn, primary) => { const b=document.createElement("button"); b.className="link"+(primary?" primary":""); b.textContent=label; b.onclick=fn; btns.append(b) };
+    const act = a => api(`/api/jobs/${j.id}/${a}`, {}).then(refresh).catch(e=>msg(e.message,true));
+    if (["queued","downloading","converting"].includes(j.status)) add("Cancel", ()=>act("cancel"));
+    if (j.status === "done"){ add("Show in Finder", ()=>act("reveal"), true); add("Open", ()=>act("open")) }
+    if (j.status === "error"){ add("Retry", ()=>startDownload(j.url, j.quality, j.title), true) }
+    if (!["queued","downloading","converting"].includes(j.status)) add("✕", ()=>act("remove"));
+    box.append(el);
+  }
+}
+
+/* ---------- wiring */
+$("#getBtn").onclick = getInfo;
+$("#url").addEventListener("keydown", e => { if (e.key === "Enter") getInfo() });
+$("#url").addEventListener("input", () => setPlatform(detect(pickUrl($("#url").value))));
+$("#url").addEventListener("paste", () => setTimeout(getInfo, 0));
+$("#pasteBtn").onclick = async () => {
+  try{ $("#url").value = await navigator.clipboard.readText(); getInfo() }
+  catch{ $("#url").focus(); msg("Press ⌘V to paste.") }
+};
+$("#openFolder").onclick = () => api("/api/open-folder", {}).catch(e=>msg(e.message,true));
+$("#bookmarklet").href = `javascript:(()=>{window.open('${location.origin}/?url='+encodeURIComponent(location.href),'_blank')})()`;
+$("#bookmarklet").onclick = e => { e.preventDefault(); msg("Drag the green button onto your bookmarks bar (⌘⇧B shows the bar).") };
+
+api("/api/health").then(h => {
+  $("#folderPath").textContent = h.out_dir.replace(/^\/Users\/[^/]+/, "~");
+  $("#ver").textContent = `yt-dlp ${h.yt_dlp}.`;
+}).catch(()=>{});
+const qp = new URLSearchParams(location.search).get("url");
+if (qp){ $("#url").value = qp; history.replaceState(null, "", "/"); getInfo() } else $("#url").focus();
+refresh();
+</script>
+</body>
+</html>
